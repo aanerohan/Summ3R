@@ -1,0 +1,11 @@
+# Inherit all training settings and change only attention and output locations.
+defaults:
+  - scannet_finetune_compose_8gpu
+  - _self_
+
+model:
+  global_attn_special_only: false
+logging:
+  log_dir: logs/scannet_finetune_8gpu_baseline
+checkpoint:
+  save_dir: logs/scannet_finetune_8gpu_baseline/ckpts

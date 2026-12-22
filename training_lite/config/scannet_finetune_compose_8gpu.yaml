@@ -1,0 +1,150 @@
+defaults:
+  - default.yaml
+  - _self_
+
+data:
+  train:
+    _target_: data.dynamic_dataloader.DynamicTorchDataset
+    num_workers: ${num_workers}
+    pin_memory: true
+    max_img_per_gpu: 12
+    persistent_workers: true
+    common_config:
+      img_size: ${img_size}
+      patch_size: ${patch_size}
+      training: True
+      load_depth: True
+      debug: False
+      get_nearby: True
+      img_nums: [2, 12]
+      inside_random: True
+      augs:
+        cojitter: True
+        scales: [0.8, 1.2]
+        aspects: [0.5, 1.0]
+    dataset:
+      _target_: data.datasets.scannet.ScanNetDataset
+      ROOT_DIR: ${oc.env:SCANNET_ROOT}
+      split: train
+      min_num_images: 12
+  val:
+    _target_: data.dynamic_dataloader.DynamicTorchDataset
+    num_workers: ${num_workers}
+    max_img_per_gpu: 16  # Reduced from 64 for 8 GPUs
+    pin_memory: true
+    persistent_workers: true
+    common_config:
+      img_size: ${img_size}
+      patch_size: ${patch_size}
+      training: False
+      load_depth: True
+      debug: False
+      get_nearby: False
+      img_nums: [2, 12]
+      augs:
+        cojitter: False
+        scales: null
+        aspects: [1.0, 1.0]
+    dataset:
+      _target_: data.datasets.scannet.ScanNetDataset
+      ROOT_DIR: ${oc.env:SCANNET_ROOT}
+      split: val
+      min_num_images: 12
+
+model:
+  _target_: vggt.models.vggt.VGGT
+  img_size: ${img_size}
+  patch_size: ${patch_size}
+  embed_dim: 1024
+  global_attn_special_only: true
+
+checkpoint:
+  save_dir: logs/scannet_finetune_8gpu/ckpts
+  resume_checkpoint_path: ${oc.env:VGGT_CHECKPOINT}
+  strict: false
+  save_freq: 1
+
+logging:
+  log_dir: logs/scannet_finetune_8gpu
+  log_level_primary: INFO
+  log_level_secondary: WARNING
+  all_ranks: false
+  tensorboard_writer:
+    _target_: train_utils.multi_logger.MultiLogger
+    path: null
+    loggers:
+      - _target_: train_utils.tb_writer.TensorBoardLogger
+        path: ${logging.log_dir}/tensorboard
+      - _target_: train_utils.wandb_writer.WandBLogger
+        project: "vggt-scannet-finetune"
+        name: ${logging.log_dir}
+        config:
+          dataset: scannet
+          global_attn_special_only: ${model.global_attn_special_only}
+
+# Standalone top-level settings
+num_workers: 2  # Further reduced to avoid distributed training race conditions
+img_size: 518
+patch_size: 14
+max_epochs: 15
+val_epoch_freq: 1
+mode: train
+
+loss:
+  _target_: loss.MultitaskLoss
+  camera:
+    weight: 5.0
+    loss_type: l1
+
+    gamma: 0.6
+  depth:
+    weight: 1.0
+    gradient_loss_fn: "grad"
+    valid_range: 0.98
+  point:
+    weight: 0.0
+
+optim:
+  #frozen_module_names: ["aggregator.patch_embed"]  # Freeze only image encoder (DINOv2), train aggregator blocks + heads
+  frozen_module_names: []
+  amp:
+    enabled: true
+  gradient_clip:
+    _target_: train_utils.gradient_clip.GradientClipper
+    configs:
+      - module_name: ["aggregator"]
+        max_norm: 1.0
+        norm_type: 2
+      - module_name: ["depth"]
+        max_norm: 1.0
+        norm_type: 2
+      - module_name: ["camera"]
+        max_norm: 1.0
+        norm_type: 2
+  optimizer:
+    _target_: torch.optim.AdamW
+    lr: 5e-5  # Match original VGGT default (overridden by scheduler)
+    weight_decay: 0.05
+  options:
+    lr:
+      - scheduler:
+          _target_: fvcore.common.param_scheduler.CompositeParamScheduler
+          schedulers:
+            - _target_: fvcore.common.param_scheduler.LinearParamScheduler
+              start_value: 1e-8
+              end_value: 5e-5
+            - _target_: fvcore.common.param_scheduler.CosineParamScheduler
+              start_value: 5e-5
+              end_value: 1e-8
+          lengths: [0.05, 0.95]  # 5% warmup, 95% cosine decay
+          interval_scaling: ['rescaled', 'rescaled']
+
+distributed:
+  backend: nccl
+  timeout_mins: 60
+
+cuda:
+  cudnn_deterministic: false
+  cudnn_benchmark: true
+  allow_tf32: true
+  enable_cudnn: false  # Disabled to avoid cuDNN conflicts

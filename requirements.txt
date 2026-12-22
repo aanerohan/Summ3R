@@ -1,0 +1,19 @@
+# Model and training. Install matching torch / torchvision builds for your hardware.
+torch>=2.4
+torchvision
+numpy
+pillow
+einops
+huggingface_hub
+opencv-python-headless
+hydra-core>=1.3,<1.4
+omegaconf
+iopath
+fvcore
+wcmatch
+safetensors
+tensorboard
+wandb
+scipy
+kornia
+matplotlib

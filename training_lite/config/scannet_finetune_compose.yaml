@@ -1,0 +1,121 @@
+defaults:
+  - default.yaml
+
+data:
+  train:
+    _target_: data.dynamic_dataloader.DynamicTorchDataset
+    num_workers: ${num_workers}
+    pin_memory: true
+    max_img_per_gpu: 64
+    persistent_workers: true
+    common_config:
+      img_size: ${img_size}
+      patch_size: ${patch_size}
+      training: True
+      load_depth: True
+      debug: False
+      get_nearby: True
+      img_nums: [2, 12]
+      augs:
+        cojitter: True
+        scales: [0.8, 1.2]
+        aspects: [0.5, 1.0]
+    dataset:
+      _target_: data.datasets.scannet.ScanNetDataset
+      ROOT_DIR: ${oc.env:SCANNET_ROOT}
+      split: train
+      min_num_images: 12
+  val:
+    _target_: data.dynamic_dataloader.DynamicTorchDataset
+    num_workers: ${num_workers}
+    max_img_per_gpu: 64
+    pin_memory: true
+    persistent_workers: true
+    common_config:
+      img_size: ${img_size}
+      patch_size: ${patch_size}
+      training: False
+      load_depth: True
+      debug: False
+      get_nearby: False
+      img_nums: [2, 12]
+      augs:
+        cojitter: False
+        scales: null
+        aspects: [1.0, 1.0]
+    dataset:
+      _target_: data.datasets.scannet.ScanNetDataset
+      ROOT_DIR: ${oc.env:SCANNET_ROOT}
+      split: val
+      min_num_images: 12
+
+model:
+  _target_: vggt.models.vggt.VGGT
+  img_size: ${img_size}
+  patch_size: ${patch_size}
+  embed_dim: 1024
+  global_attn_special_only: true
+
+checkpoint:
+  save_dir: logs/scannet_finetune/ckpts
+  resume_checkpoint_path: ${oc.env:VGGT_CHECKPOINT}
+  strict: false
+
+logging:
+  log_dir: logs/scannet_finetune
+  log_level_primary: INFO
+  log_level_secondary: WARNING
+  all_ranks: false
+  tensorboard_writer:
+    _target_: train_utils.tb_writer.TensorBoardLogger
+    path: ${logging.log_dir}/tensorboard
+
+# Standalone top-level settings
+num_workers: 8
+img_size: 518
+patch_size: 14
+max_epochs: 5
+val_epoch_freq: 1
+mode: train
+
+loss:
+  _target_: loss.MultitaskLoss
+  camera:
+    weight: 1.0
+    loss_type: l1
+    gamma: 0.6
+  depth:
+    weight: 1.0
+  point:
+    weight: 0.0
+
+optim:
+  amp:
+    enabled: true
+  gradient_clip:
+    _target_: train_utils.gradient_clip.GradientClipper
+    configs:
+      - module_name: ["aggregator"]
+        max_norm: 1.0
+        norm_type: 2
+      - module_name: ["depth"]
+        max_norm: 1.0
+        norm_type: 2
+      - module_name: ["camera"]
+        max_norm: 1.0
+        norm_type: 2
+  optimizer:
+    _target_: torch.optim.AdamW
+    lr: 5e-5
+    weight_decay: 0.05
+  options: {}
+
+distributed:
+  backend: nccl
+  timeout_mins: 60
+
+cuda:
+  cudnn_deterministic: false
+  cudnn_benchmark: true
+  allow_tf32: true
+  enable_cudnn: false

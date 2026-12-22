@@ -1,0 +1,133 @@
+data:
+  train:
+    _target_: data.dynamic_dataloader.DynamicTorchDataset
+    num_workers: 8
+    shuffle: True
+    pin_memory: False
+    max_img_per_gpu: 24
+    common_config:
+      fix_img_num: -1
+      fix_aspect_ratio: 1.0
+      load_track: False
+      track_num: 1024
+      training: True
+      inside_random: True
+      img_size: 518
+      patch_size: 14
+      rescale: True
+      rescale_aug: True
+      landscape_check: False
+      debug: False
+      get_nearby: True
+      load_depth: True
+      img_nums: [2, 12]
+      max_img_per_gpu: 24
+      allow_duplicate_img: True
+      repeat_batch: False
+      augs:
+        cojitter: True
+        cojitter_ratio: 0.3
+        scales: [0.8, 1.2]
+        aspects: [0.5, 1.0]
+        color_jitter:
+          brightness: 0.4
+          contrast: 0.4
+          saturation: 0.4
+          hue: 0.1
+          p: 0.8
+        gray_scale: False
+        gau_blur: False
+    dataset:
+      _target_: data.datasets.seven_scenes.SevenScenesDataset
+      ROOT_DIR: ${oc.env:SEVEN_SCENES_ROOT}
+      split: train
+      min_num_images: 12
+  val:
+    _target_: data.dynamic_dataloader.DynamicTorchDataset
+    num_workers: 8
+    shuffle: False
+    pin_memory: False
+    max_img_per_gpu: 24
+    common_config:
+      fix_img_num: -1
+      fix_aspect_ratio: 1.0
+      load_track: False
+      track_num: 1024
+      training: False
+      inside_random: True
+      img_size: 518
+      patch_size: 14
+      rescale: True
+      rescale_aug: False
+      landscape_check: False
+      debug: False
+      get_nearby: True
+      load_depth: True
+      img_nums: [2, 12]
+      allow_duplicate_img: True
+      augs:
+        cojitter: False
+        cojitter_ratio: 0.5
+        scales: null
+        aspects: [1.0, 1.0]
+        color_jitter: null
+        gray_scale: False
+        gau_blur: False
+    dataset:
+      _target_: data.datasets.seven_scenes.SevenScenesDataset
+      ROOT_DIR: ${oc.env:SEVEN_SCENES_ROOT}
+      split: val
+      min_num_images: 12
+
+model:
+  _target_: vggt.models.vggt.VGGT
+  img_size: 518
+  patch_size: 14
+  embed_dim: 1024
+  global_attn_special_only: true
+
+loss:
+  _target_: loss.MultitaskLoss
+  camera:
+    weight: 1.0
+    loss_type: l1
+    gamma: 0.6
+  depth:
+    weight: 1.0
+  point:
+    weight: 0.0
+
+optim:
+  amp:
+    enabled: true
+  gradient_clip:
+    _target_: train_utils.general.GradientClipper
+    max_norm: 1.0
+  optimizer: adamw
+  lr: 1e-4
+  weight_decay: 0.05
+
+checkpoint:
+  save_dir: outputs/7scenes_finetune
+  resume_checkpoint_path: null
+  strict: false
+
+logging:
+  log_dir: outputs/7scenes_finetune/logs
+  log_level_primary: INFO
+  log_level_secondary: WARNING
+  all_ranks: false
+  tensorboard_writer:
+    _target_: train_utils.tb_writer.TensorBoardLogger
+
+max_epochs: 10
+val_epoch_freq: 1
+mode: train
+cuda:
+  cudnn_deterministic: false
+  cudnn_benchmark: true
+  allow_tf32: true
+
+distributed:
+  backend: nccl
+  timeout_mins: 60
